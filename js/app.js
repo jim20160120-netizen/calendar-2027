@@ -11,10 +11,10 @@ const dayKey = (m, d) => `2027-${pad(m + 1)}-${pad(d)}`;
 const stage = $('stage'), img = $('img');
 const dayDlg = $('dayDlg'), todoDlg = $('todoDlg'), editDlg = $('editDlg'), form = $('editForm');
 
-const now = new Date();
-const today = now.getFullYear() === 2027 ? dayKey(now.getMonth(), now.getDate()) : null;
-const home = today ? now.getMonth() : 0; // before 2027 "today" means January
-let month = home;
+const todayKey = () => { const n = new Date(); return n.getFullYear() === 2027 ? dayKey(n.getMonth(), n.getDate()) : null; };
+let today = todayKey();
+const home = () => (today ? +today.slice(5, 7) - 1 : 0); // before 2027 "today" means January
+let month = home();
 let kind, events = [], tasks = [], grouped = { days: {}, undated: [] };
 let openDay = null, editing = null;
 
@@ -76,6 +76,7 @@ img.addEventListener('load', () => {
 });
 
 function drawDays() {
+  today = todayKey();
   stage.querySelectorAll('.day, .title').forEach(b => b.remove());
   // invisible button over the big month number printed on the image
   const [x, y, w, h] = NUMBER_BOX[kind], L = LAYOUT[kind], t = document.createElement('button');
@@ -137,7 +138,7 @@ function updateBar() {
   btn.disabled = !G.isConfigured();
   btn.textContent = !G.isConfigured() ? '尚未設定 Google' : G.isSignedIn() ? '登出' : '登入 Google';
   $('todoBtn').hidden = !G.isSignedIn();
-  $('todayBtn').hidden = month === home;
+  $('todayBtn').hidden = month === home();
   const n = grouped.undated.filter(t => t.status !== 'completed').length;
   $('todoN').hidden = !n;
   $('todoN').textContent = n;
@@ -339,7 +340,7 @@ function openMonths() {
   }));
   monthDlg.showModal();
 }
-$('todayBtn').onclick = () => show(home);
+$('todayBtn').onclick = () => show(home());
 
 const go = n => show(month + n);
 function show(m) {
@@ -367,6 +368,10 @@ addEventListener('touchend', e => {
 addEventListener('resize', layout);
 // pick up what Muse or the phone added while this tab was in the background
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && G.isSignedIn() && load());
+// move the today outline past midnight when the page stays open (e.g. pinned to the home screen)
+const checkDay = () => todayKey() !== today && drawDays();
+setInterval(checkDay, 60e3);
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && checkDay());
 
 layout();
 updateBar();
