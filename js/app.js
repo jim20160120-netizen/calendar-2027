@@ -13,7 +13,8 @@ const dayDlg = $('dayDlg'), todoDlg = $('todoDlg'), editDlg = $('editDlg'), form
 
 const now = new Date();
 const today = now.getFullYear() === 2027 ? dayKey(now.getMonth(), now.getDate()) : null;
-let month = today ? now.getMonth() : 0;
+const home = today ? now.getMonth() : 0; // before 2027 "today" means January
+let month = home;
 let kind, events = [], tasks = [], grouped = { days: {}, undated: [] };
 let openDay = null, editing = null;
 
@@ -75,7 +76,14 @@ img.addEventListener('load', () => {
 });
 
 function drawDays() {
-  stage.querySelectorAll('.day').forEach(b => b.remove());
+  stage.querySelectorAll('.day, .title').forEach(b => b.remove());
+  // invisible button over the big month number printed on the image
+  const [x, y, w, h] = NUMBER_BOX[kind], L = LAYOUT[kind], t = document.createElement('button');
+  t.className = 'title';
+  t.setAttribute('aria-label', '選月份');
+  Object.assign(t.style, { left: (x + w / 2) / L.w * 100 + '%', top: (y + h / 2) / L.h * 100 + '%', width: w / L.w * 100 + '%', height: h / L.h * 100 + '%' });
+  t.onclick = openMonths;
+  stage.appendChild(t);
   for (let d = 1; d <= daysInMonth(month); d++) {
     const r = cellRect(month, d, kind), key = dayKey(month, d), info = grouped.days[key];
     const b = document.createElement('button');
@@ -129,6 +137,7 @@ function updateBar() {
   btn.disabled = !G.isConfigured();
   btn.textContent = !G.isConfigured() ? '尚未設定 Google' : G.isSignedIn() ? '登出' : '登入 Google';
   $('todoBtn').hidden = !G.isSignedIn();
+  $('todayBtn').hidden = month === home;
   const n = grouped.undated.filter(t => t.status !== 'completed').length;
   $('todoN').hidden = !n;
   $('todoN').textContent = n;
@@ -316,10 +325,25 @@ $('delEvent').onclick = async () => {
 
 document.querySelectorAll('[data-close]').forEach(b => (b.onclick = () => b.closest('dialog').close()));
 document.querySelectorAll('dialog').forEach(d => d.addEventListener('click', e => e.target === d && d.close()));
-const anyOpen = () => [dayDlg, todoDlg, editDlg].some(d => d.open);
+const monthDlg = $('monthDlg');
+const anyOpen = () => [dayDlg, todoDlg, editDlg, monthDlg].some(d => d.open);
 
-function go(n) {
-  month = (month + n + 12) % 12;
+function openMonths() {
+  // shortcut: thumbnails are the full phone images (~300 KB each); add small files if it feels slow
+  $('months').replaceChildren(...Array.from({ length: 12 }, (_, m) => {
+    const b = document.createElement('button');
+    b.className = m === month ? 'on' : '';
+    b.innerHTML = `<img src="img/mobile/${pad(m + 1)}.jpg" alt=""><span>${m + 1} 月</span>`;
+    b.onclick = () => { monthDlg.close(); show(m); };
+    return b;
+  }));
+  monthDlg.showModal();
+}
+$('todayBtn').onclick = () => show(home);
+
+const go = n => show(month + n);
+function show(m) {
+  month = (m + 12) % 12;
   events = [];
   regroup();
   layout();
