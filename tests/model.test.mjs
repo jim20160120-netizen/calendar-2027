@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { eventDays, taskDay, toEventBody, groupByDay, isLongTimed, holidayDays } from '../js/model.js';
+import { eventDays, taskDay, toEventBody, groupByDay, isLongTimed, holidayDays, eventColor, dotFill, DEFAULT_COLOR } from '../js/model.js';
 
 test('an all-day event spanning months covers every day, end date excluded', () => {
   const ev = { start: { date: '2027-01-31' }, end: { date: '2027-02-03' } };
@@ -93,4 +93,11 @@ test('holiday calendar entries become day off, make-up workday or plain observan
     one('補班', '', '2027-02-06'),
     one('母親節', '紀念日', '2027-02-06'),
   ]), { '2027-02-06': [{ name: '春節', kind: 'off' }, { name: '補班', kind: 'work' }, { name: '母親節', kind: '' }] });
+});
+
+test('event colours: colorId, default, mixed pie', () => {
+  assert.equal(eventColor({ colorId: '11' }), '#d50000');
+  assert.equal(eventColor({}), DEFAULT_COLOR);
+  assert.equal(dotFill([{ colorId: '2' }, { colorId: '2' }]), '#33b679');
+  assert.equal(dotFill([{ colorId: '2' }, {}]), `conic-gradient(#33b679 0% 50%, ${DEFAULT_COLOR} 50% 100%)`);
 });

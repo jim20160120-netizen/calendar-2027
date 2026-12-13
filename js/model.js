@@ -22,7 +22,23 @@ export function eventDays(ev) {
 // Timed events of 24h or more can't be expressed by the editor (one date + two times).
 export const isLongTimed = ev => !!ev.start.dateTime && Date.parse(ev.end.dateTime) - Date.parse(ev.start.dateTime) >= 864e5;
 
-export const taskDay =task => task.due?.slice(0, 10) ?? null;
+// Google Calendar's event colours by colorId (the "Tomato…Graphite" picker).
+// shortcut: events with no colorId use the site's gold, because the calendar's own colour needs an extra
+// Google permission (calendarlist); add that scope if the default colour matters.
+const EVENT_COLORS = { 1: '#7986cb', 2: '#33b679', 3: '#8e24aa', 4: '#e67c73', 5: '#f6bf26', 6: '#f4511e',
+  7: '#039be5', 8: '#616161', 9: '#3f51b5', 10: '#0b8043', 11: '#d50000' };
+export const DEFAULT_COLOR = '#ffd66b';
+export const eventColor = ev => EVENT_COLORS[ev.colorId] || DEFAULT_COLOR;
+
+// One dot for a day's events: a single colour, or a pie of up to 4 different ones.
+export function dotFill(evs) {
+  const cs = [...new Set(evs.map(eventColor))].slice(0, 4);
+  if (cs.length < 2) return cs[0];
+  const step = 100 / cs.length;
+  return `conic-gradient(${cs.map((c, i) => `${c} ${i * step}% ${(i + 1) * step}%`).join(', ')})`;
+}
+
+export const taskDay = task => task.due?.slice(0, 10) ?? null;
 
 // form: { title, allDay, date, endDate (all-day only, optional), start, end, location, notes, reminder: 'default'|'none'|minutes, repeat: ''|'DAILY'|..., tz }
 export function toEventBody(f) {
