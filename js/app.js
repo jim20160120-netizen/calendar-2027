@@ -11,9 +11,9 @@ const dayKey = (m, d) => `2027-${pad(m + 1)}-${pad(d)}`;
 const stage = $('stage'), img = $('img');
 const dayDlg = $('dayDlg'), weekDlg = $('weekDlg'), todoDlg = $('todoDlg'), editDlg = $('editDlg'), form = $('editForm');
 
-const now = new Date();
-const today = now.getFullYear() === 2027 ? dayKey(now.getMonth(), now.getDate()) : null;
-let month = today ? now.getMonth() : 0;
+const todayKey = () => { const n = new Date(); return n.getFullYear() === 2027 ? dayKey(n.getMonth(), n.getDate()) : null; };
+let today = todayKey();
+let month = today ? new Date().getMonth() : 0;
 let kind, events = [], weekEvents = [], tasks = [], grouped = { days: {}, undated: [] };
 let openDay = null, editing = null;
 
@@ -75,6 +75,7 @@ img.addEventListener('load', () => {
 });
 
 function drawDays() {
+  today = todayKey();
   stage.querySelectorAll('.day').forEach(b => b.remove());
   for (let d = 1; d <= daysInMonth(month); d++) {
     const r = cellRect(month, d, kind), key = dayKey(month, d), info = grouped.days[key];
@@ -379,6 +380,10 @@ addEventListener('touchend', e => {
 addEventListener('resize', layout);
 // pick up what Muse or the phone added while this tab was in the background
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && G.isSignedIn() && load());
+// move the today outline past midnight when the page stays open (e.g. pinned to the home screen)
+const checkDay = () => todayKey() !== today && drawDays();
+setInterval(checkDay, 60e3);
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && checkDay());
 
 layout();
 updateBar();
