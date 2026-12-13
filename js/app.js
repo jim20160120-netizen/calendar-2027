@@ -1,6 +1,6 @@
 import { LAYOUT, cellRect, daysInMonth } from './layout.js';
 import { NUMBER_BOX, pickAccent, themeVars } from './theme.js';
-import { groupByDay, toEventBody, isLongTimed, holidayDays, eventDays, taskDay } from './model.js';
+import { groupByDay, toEventBody, isLongTimed, holidayDays, eventDays, taskDay, eventColor, dotFill } from './model.js';
 import * as G from './google.js';
 
 const $ = id => document.getElementById(id);
@@ -92,6 +92,8 @@ function drawDays() {
     Object.assign(b.style, { left: r.left + '%', top: r.top + '%', width: r.width + '%', height: r.height + '%' });
     if (info?.events.length) {
       b.classList.add('ev');
+      b.style.setProperty('--ev', dotFill(info.events));
+      b.style.setProperty('--ev-glow', eventColor(info.events[0]));
       b.title = info.events.map(e => e.summary || '（沒有標題）').join('\n'); // native hover tooltip on desktop
     }
     if (info?.tasks.some(t => t.status !== 'completed')) b.classList.add('task');
@@ -104,9 +106,36 @@ function drawDays() {
     }
     const names = hol.map(h => h.name).join('、');
     b.setAttribute('aria-label', `${month + 1} 月 ${d} 日${names ? `，${names}` : ''}${info?.events.length ? `，${info.events.length} 個行程` : ''}`);
-    b.onclick = () => openDayDlg(key);
+    quickAddable(b, key);
     stage.appendChild(b);
   }
+}
+
+// Tap opens the day; double-click (mouse) or long-press (touch) jumps straight to a new event on that day.
+let clickTimer, pressTimer, pressed = false;
+function quickAddable(b, key) {
+  b.onclick = e => {
+    clearTimeout(clickTimer);
+    if (pressed) return (pressed = false); // the click that ends a long-press
+    if (e.detail === 2) return quickAdd(key);
+    // a mouse may be starting a double-click, so wait a moment before opening the day
+    if (e.pointerType === 'mouse' && e.detail === 1) clickTimer = setTimeout(() => openDayDlg(key), 250);
+    else openDayDlg(key);
+  };
+  let x0, y0;
+  b.onpointerdown = e => {
+    if (e.pointerType === 'mouse') return;
+    pressed = false; x0 = e.clientX; y0 = e.clientY;
+    pressTimer = setTimeout(() => { pressed = true; navigator.vibrate?.(15); quickAdd(key); }, 500);
+  };
+  b.onpointermove = e => Math.hypot(e.clientX - x0, e.clientY - y0) > 10 && clearTimeout(pressTimer); // a swipe, not a press
+  b.onpointerup = b.onpointercancel = () => clearTimeout(pressTimer);
+  b.oncontextmenu = e => e.preventDefault(); // Android shows a menu on long-press otherwise
+}
+function quickAdd(key) {
+  if (!G.isSignedIn()) return openDayDlg(key); // the day dialog has the sign-in button
+  openDay = key;
+  openEdit(null);
 }
 
 // ---------- data ----------

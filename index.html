@@ -22,11 +22,12 @@
 
   /* day buttons laid over the printed dates */
   .day { position: absolute; transform: translate(-50%, -50%); border: 0; padding: 0; background: transparent;
-    border-radius: 22%; cursor: pointer; transition: background .15s, box-shadow .15s; -webkit-tap-highlight-color: transparent; }
+    border-radius: 22%; cursor: pointer; transition: background .15s, box-shadow .15s; -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
   .day:hover, .day:focus-visible { background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent); outline: none; }
   .day.today { box-shadow: 0 0 0 2px var(--accent), 0 0 12px var(--accent); }
   .day::before, .day::after { content: ""; position: absolute; bottom: 4%; width: 13%; aspect-ratio: 1; border-radius: 50%; display: none; }
-  .day.ev::before { display: block; left: 34%; background: #ffd66b; box-shadow: 0 0 6px 1px #ffd66b; }
+  .day.ev::before { display: block; left: 34%; background: var(--ev, #ffd66b); box-shadow: 0 0 6px 1px var(--ev-glow, #ffd66b); }
   .day.task::after { display: block; right: 34%; background: #6bc8ff; box-shadow: 0 0 6px 1px #6bc8ff; }
   .day.ev:not(.task)::before { left: 43.5%; }
   .day.task:not(.ev)::after { right: 43.5%; }
