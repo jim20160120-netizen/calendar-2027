@@ -58,3 +58,16 @@ export function groupByDay(events, tasks) {
   }
   return { days, undated };
 }
+
+// Day key -> [{ name, kind }] from the holidays calendar. kind: 'work' (make-up workday), 'off' (day off), '' (observance only).
+// Google writes 公眾假日/國定假日 or "Public holiday" in description for days off; observances like 母親節 say otherwise.
+export function holidayDays(events) {
+  const days = {};
+  for (const ev of events) {
+    const name = ev.summary || '';
+    const kind = /補班|補行上班|調整上班/.test(name) ? 'work'
+      : /假|Public holiday/i.test(`${name} ${ev.description || ''}`) ? 'off' : '';
+    for (const d of eventDays(ev)) (days[d] ||= []).push({ name, kind });
+  }
+  return days;
+}

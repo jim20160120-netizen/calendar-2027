@@ -1,6 +1,6 @@
 import { LAYOUT, cellRect, daysInMonth } from './layout.js';
 import { NUMBER_BOX, pickAccent, themeVars } from './theme.js';
-import { groupByDay, toEventBody, isLongTimed, eventDays, taskDay } from './model.js';
+import { groupByDay, toEventBody, isLongTimed, holidayDays, eventDays, taskDay } from './model.js';
 import * as G from './google.js';
 
 const $ = id => document.getElementById(id);
@@ -13,8 +13,9 @@ const dayDlg = $('dayDlg'), weekDlg = $('weekDlg'), todoDlg = $('todoDlg'), edit
 
 const todayKey = () => { const n = new Date(); return n.getFullYear() === 2027 ? dayKey(n.getMonth(), n.getDate()) : null; };
 let today = todayKey();
-let month = today ? new Date().getMonth() : 0;
-let kind, events = [], weekEvents = [], tasks = [], grouped = { days: {}, undated: [] };
+const home = () => (today ? +today.slice(5, 7) - 1 : 0); // before 2027 "today" means January
+let month = home();
+let kind, events = [], weekEvents = [], tasks = [], holidays = {}, grouped = { days: {}, undated: [] };
 let openDay = null, editing = null;
 
 if (new URLSearchParams(location.search).has('grid')) document.body.classList.add('grid');
@@ -76,16 +77,33 @@ img.addEventListener('load', () => {
 
 function drawDays() {
   today = todayKey();
-  stage.querySelectorAll('.day').forEach(b => b.remove());
+  stage.querySelectorAll('.day, .title').forEach(b => b.remove());
+  // invisible button over the big month number printed on the image
+  const [x, y, w, h] = NUMBER_BOX[kind], L = LAYOUT[kind], t = document.createElement('button');
+  t.className = 'title';
+  t.setAttribute('aria-label', '選月份');
+  Object.assign(t.style, { left: (x + w / 2) / L.w * 100 + '%', top: (y + h / 2) / L.h * 100 + '%', width: w / L.w * 100 + '%', height: h / L.h * 100 + '%' });
+  t.onclick = openMonths;
+  stage.appendChild(t);
   for (let d = 1; d <= daysInMonth(month); d++) {
     const r = cellRect(month, d, kind), key = dayKey(month, d), info = grouped.days[key];
     const b = document.createElement('button');
     b.className = 'day';
     Object.assign(b.style, { left: r.left + '%', top: r.top + '%', width: r.width + '%', height: r.height + '%' });
-    if (info?.events.length) b.classList.add('ev');
+    if (info?.events.length) {
+      b.classList.add('ev');
+      b.title = info.events.map(e => e.summary || '（沒有標題）').join('\n'); // native hover tooltip on desktop
+    }
     if (info?.tasks.some(t => t.status !== 'completed')) b.classList.add('task');
     if (key === today) b.classList.add('today');
-    b.setAttribute('aria-label', `${month + 1} 月 ${d} 日${info?.events.length ? `，${info.events.length} 個行程` : ''}`);
+    const hol = holidays[key] || [], mark = hol.find(h => h.kind === 'work') || hol.find(h => h.kind === 'off');
+    if (mark) {
+      const s = document.createElement('span');
+      s.className = `hol ${mark.kind}`;
+      b.append(s);
+    }
+    const names = hol.map(h => h.name).join('、');
+    b.setAttribute('aria-label', `${month + 1} 月 ${d} 日${names ? `，${names}` : ''}${info?.events.length ? `，${info.events.length} 個行程` : ''}`);
     b.onclick = () => openDayDlg(key);
     stage.appendChild(b);
   }
@@ -94,13 +112,15 @@ function drawDays() {
 // ---------- data ----------
 
 async function load() {
-  if (!G.isSignedIn()) { events = []; tasks = []; return regroup(); }
+  if (!G.isSignedIn()) { events = []; tasks = []; holidays = {}; return regroup(); }
   const m = month;
   // one failing list (e.g. Tasks down) must not blank the other
-  const [ev, ts, wk] = await Promise.allSettled([G.listEvents(m), G.listTasks(), weekDlg.open && G.listEventsBetween(...weekRange())]);
+  const [ev, ts, hs, wk] = await Promise.allSettled([G.listEvents(m), G.listTasks(), G.listHolidays(m), weekDlg.open && G.listEventsBetween(...weekRange())]);
   if (m !== month) return; // user moved on while this was loading
   if (ev.status === 'fulfilled') events = ev.value;
   if (ts.status === 'fulfilled') tasks = ts.value.filter(t => !t.deleted);
+  // holidays are extra: a failure there just leaves the markers off, no error toast
+  holidays = hs.status === 'fulfilled' ? holidayDays(hs.value) : {};
   if (wk.status === 'fulfilled' && wk.value) weekEvents = wk.value;
   else if (wk.status === 'rejected') weekEvents ??= [];
   regroup();
@@ -133,6 +153,7 @@ function updateBar() {
   btn.disabled = !G.isConfigured();
   btn.textContent = !G.isConfigured() ? '尚未設定 Google' : G.isSignedIn() ? '登出' : '登入 Google';
   $('todoBtn').hidden = $('weekBtn').hidden = !G.isSignedIn();
+  $('todayBtn').hidden = month === home();
   const n = grouped.undated.filter(t => t.status !== 'completed').length;
   $('todoN').hidden = !n;
   $('todoN').textContent = n;
@@ -216,6 +237,12 @@ function renderDay() {
   const body = $('dayBody');
   const typed = body.querySelector('form.add input')?.value; // survives the redraw after a reload
   body.replaceChildren();
+  for (const h of holidays[openDay] || []) {
+    const p = document.createElement('p');
+    p.className = `holname ${h.kind}`;
+    p.textContent = h.name;
+    body.append(p);
+  }
   if (!G.isSignedIn()) return body.append(signInBlock());
 
   const info = grouped.days[openDay] || { events: [], tasks: [] };
@@ -353,11 +380,26 @@ $('delEvent').onclick = async () => {
 
 document.querySelectorAll('[data-close]').forEach(b => (b.onclick = () => b.closest('dialog').close()));
 document.querySelectorAll('dialog').forEach(d => d.addEventListener('click', e => e.target === d && d.close()));
-const anyOpen = () => [dayDlg, weekDlg, todoDlg, editDlg].some(d => d.open);
+const monthDlg = $('monthDlg');
+const anyOpen = () => [dayDlg, weekDlg, todoDlg, editDlg, monthDlg].some(d => d.open);
 
-function go(n) {
-  month = (month + n + 12) % 12;
-  events = [];
+function openMonths() {
+  // shortcut: thumbnails are the full phone images (~300 KB each); add small files if it feels slow
+  $('months').replaceChildren(...Array.from({ length: 12 }, (_, m) => {
+    const b = document.createElement('button');
+    b.className = m === month ? 'on' : '';
+    b.innerHTML = `<img src="img/mobile/${pad(m + 1)}.jpg" alt=""><span>${m + 1} 月</span>`;
+    b.onclick = () => { monthDlg.close(); show(m); };
+    return b;
+  }));
+  monthDlg.showModal();
+}
+$('todayBtn').onclick = () => show(home());
+
+const go = n => show(month + n);
+function show(m) {
+  month = (m + 12) % 12;
+  events = []; holidays = {};
   regroup();
   layout();
   load();
@@ -387,4 +429,5 @@ document.addEventListener('visibilitychange', () => document.visibilityState ===
 
 layout();
 updateBar();
+G.keepSignedIn(load);
 load();

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { eventDays, taskDay, toEventBody, groupByDay, isLongTimed } from '../js/model.js';
+import { eventDays, taskDay, toEventBody, groupByDay, isLongTimed, holidayDays } from '../js/model.js';
 
 test('an all-day event spanning months covers every day, end date excluded', () => {
   const ev = { start: { date: '2027-01-31' }, end: { date: '2027-02-03' } };
@@ -84,4 +84,13 @@ test('groupByDay files events and dated tasks per day and keeps undated tasks ap
   assert.deepEqual(days['2027-01-12'], { events: [ev], tasks: [] });
   assert.deepEqual(days['2027-01-13'], { events: [ev], tasks: [t1] });
   assert.deepEqual(undated, [t2]);
+});
+
+test('holiday calendar entries become day off, make-up workday or plain observance', () => {
+  const one = (summary, description, date = '2027-02-06') => ({ summary, description, start: { date }, end: { date: '2027-02-07' } });
+  assert.deepEqual(holidayDays([
+    one('春節', '國定假日'),
+    one('補班', '', '2027-02-06'),
+    one('母親節', '紀念日', '2027-02-06'),
+  ]), { '2027-02-06': [{ name: '春節', kind: 'off' }, { name: '補班', kind: 'work' }, { name: '母親節', kind: '' }] });
 });
