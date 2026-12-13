@@ -34,6 +34,11 @@ test('toEventBody builds an all-day event with an exclusive end date', () => {
   assert.deepEqual(b.end, { date: '2027-02-01' });
 });
 
+test('toEventBody keeps a multi-day all-day event through its last day', () => {
+  const b = toEventBody({ ...base, allDay: true, date: '2027-01-31', endDate: '2027-02-02' });
+  assert.deepEqual(b.end, { date: '2027-02-03' });
+});
+
 test('toEventBody defaults a timed event to one hour in the given time zone', () => {
   const b = toEventBody(base);
   assert.equal(b.summary, '牙醫');

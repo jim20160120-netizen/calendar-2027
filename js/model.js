@@ -21,13 +21,14 @@ export function eventDays(ev) {
 
 export const taskDay = task => task.due?.slice(0, 10) ?? null;
 
-// form: { title, allDay, date, start, end, location, notes, reminder: 'default'|'none'|minutes, repeat: ''|'DAILY'|..., tz }
+// form: { title, allDay, date, endDate (all-day only, optional), start, end, location, notes, reminder: 'default'|'none'|minutes, repeat: ''|'DAILY'|..., tz }
 export function toEventBody(f) {
   const body = { summary: f.title, location: f.location, description: f.notes };
   if (f.allDay) {
     body.start = { date: f.date };
-    body.end = { date: addDays(f.date, 1) };
+    body.end = { date: addDays(f.endDate > f.date ? f.endDate : f.date, 1) };
   } else {
+    // shortcut: a timed event lasts at most until the same time next day; longer ones need Google Calendar
     const toMin = t => +t.slice(0, 2) * 60 + +t.slice(3, 5);
     const startMin = toMin(f.start);
     let endMin = f.end ? toMin(f.end) : startMin + 60;

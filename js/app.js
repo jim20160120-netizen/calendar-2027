@@ -1,0 +1,323 @@
+import { LAYOUT, cellRect, daysInMonth } from './layout.js';
+import { NUMBER_BOX, pickAccent, themeVars } from './theme.js';
+import { groupByDay, toEventBody } from './model.js';
+import * as G from './google.js';
+
+const $ = id => document.getElementById(id);
+const WEEK = '日一二三四五六';
+const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const pad = n => String(n).padStart(2, '0');
+const dayKey = (m, d) => `2027-${pad(m + 1)}-${pad(d)}`;
+const stage = $('stage'), img = $('img');
+const dayDlg = $('dayDlg'), todoDlg = $('todoDlg'), editDlg = $('editDlg'), form = $('editForm');
+
+const now = new Date();
+const today = now.getFullYear() === 2027 ? dayKey(now.getMonth(), now.getDate()) : null;
+let month = today ? now.getMonth() : 0;
+let kind, events = [], tasks = [], grouped = { days: {}, undated: [] };
+let openDay = null, editing = null;
+
+if (new URLSearchParams(location.search).has('grid')) document.body.classList.add('grid');
+
+let toastTimer;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.style.display = 'block';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.style.display = 'none'), 4000);
+}
+
+function handle(e) {
+  // keep what is on screen (and typed) so it can be retried after signing in again
+  if (e instanceof G.AuthError) { updateBar(); toast('登入已過期，請按右上角「登入 Google」再試一次'); }
+  else toast(e.message || String(e));
+}
+
+// ---------- image, theme, day buttons ----------
+
+function layout() {
+  kind = innerWidth / innerHeight < 1 ? 'mobile' : 'desktop';
+  const L = LAYOUT[kind];
+  const s = Math.min(innerWidth / L.w, innerHeight / L.h); // whole image visible, so % positions stay on it
+  stage.style.width = L.w * s + 'px';
+  stage.style.height = L.h * s + 'px';
+  const src = `img/${kind}/${pad(month + 1)}.jpg`;
+  if (!img.src.endsWith(src)) img.src = src;
+  img.alt = `2027 年 ${month + 1} 月`;
+  drawDays();
+}
+
+const themes = {};
+img.addEventListener('load', () => {
+  const key = kind + month;
+  if (!themes[key]) {
+    const [x, y, w, h] = NUMBER_BOX[kind];
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    g.drawImage(img, x, y, w, h, 0, 0, w, h);
+    themes[key] = themeVars(pickAccent(g.getImageData(0, 0, w, h).data));
+  }
+  for (const [k, v] of Object.entries(themes[key])) document.documentElement.style.setProperty(k, v);
+});
+
+function drawDays() {
+  stage.querySelectorAll('.day').forEach(b => b.remove());
+  for (let d = 1; d <= daysInMonth(month); d++) {
+    const r = cellRect(month, d, kind), key = dayKey(month, d), info = grouped.days[key];
+    const b = document.createElement('button');
+    b.className = 'day';
+    Object.assign(b.style, { left: r.left + '%', top: r.top + '%', width: r.width + '%', height: r.height + '%' });
+    if (info?.events.length) b.classList.add('ev');
+    if (info?.tasks.some(t => t.status !== 'completed')) b.classList.add('task');
+    if (key === today) b.classList.add('today');
+    b.setAttribute('aria-label', `${month + 1} 月 ${d} 日${info?.events.length ? `，${info.events.length} 個行程` : ''}`);
+    b.onclick = () => openDayDlg(key);
+    stage.appendChild(b);
+  }
+}
+
+// ---------- data ----------
+
+async function load() {
+  if (!G.isSignedIn()) { events = []; tasks = []; return regroup(); }
+  const m = month;
+  try {
+    const [ev, ts] = await Promise.all([G.listEvents(m), G.listTasks()]);
+    if (m !== month) return; // user moved on while this was loading
+    events = ev; tasks = ts.filter(t => !t.deleted);
+  } catch (e) { return handle(e); }
+  regroup();
+}
+
+function regroup() {
+  grouped = groupByDay(events, tasks);
+  drawDays();
+  updateBar();
+  if (dayDlg.open) renderDay();
+  if (todoDlg.open) renderTodo();
+}
+
+// Run a Google change, then reload. Inputs are left untouched when it fails.
+async function act(el, fn) {
+  el?.classList.add('busy');
+  try { await fn(); await load(); return true; }
+  catch (e) { handle(e); return false; }
+  finally { el?.classList.remove('busy'); }
+}
+
+// ---------- top bar ----------
+
+function updateBar() {
+  const btn = $('authBtn');
+  btn.disabled = !G.isConfigured();
+  btn.textContent = !G.isConfigured() ? '尚未設定 Google' : G.isSignedIn() ? '登出' : '登入 Google';
+  $('todoBtn').hidden = !G.isSignedIn();
+  const n = grouped.undated.filter(t => t.status !== 'completed').length;
+  $('todoN').hidden = !n;
+  $('todoN').textContent = n;
+}
+
+async function signIn() {
+  try { await G.signIn(); } catch (e) { return toast(`登入失敗：${e.message}`); }
+  await load();
+}
+
+$('authBtn').onclick = () => {
+  if (!G.isSignedIn()) return signIn();
+  if (!confirm('要登出 Google 嗎？')) return;
+  G.signOut();
+  load();
+};
+$('todoBtn').onclick = () => { renderTodo(); todoDlg.showModal(); };
+
+// ---------- shared list pieces ----------
+
+function taskItem(t) {
+  const li = document.createElement('li');
+  li.className = t.status === 'completed' ? 'done' : '';
+  li.innerHTML = `<input type="checkbox" aria-label="完成"><div class="main"><div></div><div class="sub"></div></div><button class="del" aria-label="刪除">🗑</button>`;
+  li.querySelector('input').checked = t.status === 'completed';
+  li.querySelector('.main div').textContent = t.title || '（沒有標題）';
+  li.querySelector('.sub').textContent = t.notes || '';
+  li.querySelector('input').onchange = e => act(li, () => G.setTaskDone(t.id, e.target.checked));
+  li.querySelector('.del').onclick = () => confirm(`要刪除待辦「${t.title}」嗎？`) && act(li, () => G.deleteTask(t.id));
+  return li;
+}
+
+function addTaskForm(day) {
+  const f = document.createElement('form');
+  f.className = 'add';
+  f.innerHTML = `<input placeholder="新增待辦…" required aria-label="待辦內容" autocomplete="off"><button class="btn">新增</button>`;
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const input = f.querySelector('input');
+    // clear before act() reloads and redraws, or the redraw would carry the text over
+    await act(f, async () => { await G.addTask(input.value.trim(), day); input.value = ''; });
+  };
+  return f;
+}
+
+function signInBlock() {
+  const div = document.createElement('div');
+  div.className = 'signin';
+  div.innerHTML = G.isConfigured() ? '登入 Google 後就能記錄行程和待辦<br><button class="btn">登入 Google</button>' : '還沒設定 Google，暫時只能看圖';
+  div.querySelector('button')?.addEventListener('click', signIn);
+  return div;
+}
+
+// ---------- day dialog ----------
+
+function openDayDlg(key) {
+  openDay = key;
+  renderDay();
+  if (!dayDlg.open) dayDlg.showModal();
+}
+
+function renderDay() {
+  const d = new Date(openDay + 'T00:00');
+  $('dayTitle').textContent = `${d.getMonth() + 1} 月 ${d.getDate()} 日（${WEEK[d.getDay()]}）`;
+  const body = $('dayBody');
+  const typed = body.querySelector('form.add input')?.value; // survives the redraw after a reload
+  body.replaceChildren();
+  if (!G.isSignedIn()) return body.append(signInBlock());
+
+  const info = grouped.days[openDay] || { events: [], tasks: [] };
+  const h1 = document.createElement('h3');
+  h1.innerHTML = '行程 <button class="link">＋ 新增行程</button>';
+  h1.querySelector('button').onclick = () => openEdit(null);
+  const ul1 = document.createElement('ul');
+  for (const ev of info.events) {
+    const li = document.createElement('li');
+    li.className = 'ev';
+    li.tabIndex = 0;
+    li.innerHTML = `<span class="t"></span><div class="main"><div></div><div class="sub"></div></div>`;
+    li.querySelector('.t').textContent = ev.start.date ? '整天' : ev.start.dateTime.slice(0, 10) === openDay ? ev.start.dateTime.slice(11, 16) : '續';
+    li.querySelector('.main div').textContent = ev.summary || '（沒有標題）';
+    li.querySelector('.sub').textContent = [ev.location, ev.recurringEventId && '重複'].filter(Boolean).join(' · ');
+    li.onclick = () => openEdit(ev);
+    li.onkeydown = e => e.key === 'Enter' && openEdit(ev);
+    ul1.append(li);
+  }
+  if (!info.events.length) ul1.innerHTML = '<li class="empty">這天沒有行程</li>';
+
+  const h2 = document.createElement('h3');
+  h2.textContent = '待辦';
+  const ul2 = document.createElement('ul');
+  info.tasks.forEach(t => ul2.append(taskItem(t)));
+  const add = addTaskForm(openDay);
+  if (typed) add.querySelector('input').value = typed;
+  body.append(h1, ul1, h2, ul2, add);
+}
+
+// ---------- undated to-do dialog ----------
+
+function renderTodo() {
+  const body = $('todoBody');
+  body.replaceChildren();
+  const ul = document.createElement('ul');
+  const list = [...grouped.undated].sort((a, b) => (a.status === 'completed') - (b.status === 'completed'));
+  list.forEach(t => ul.append(taskItem(t)));
+  if (!list.length) ul.innerHTML = '<li class="empty">沒有待辦</li>';
+  body.append(ul, addTaskForm(null));
+}
+
+// ---------- event editor ----------
+
+function syncAllDay() {
+  const all = form.allDay.checked;
+  form.querySelector('.allday').hidden = !all;
+  form.querySelector('.timed').hidden = all;
+  form.start.required = !all;
+}
+form.allDay.onchange = syncAllDay;
+
+function openEdit(ev) {
+  editing = ev;
+  form.reset();
+  $('editTitle').textContent = ev ? '修改行程' : '新增行程';
+  $('delEvent').hidden = !ev;
+  const series = !!ev?.recurringEventId;
+  form.querySelector('.repeat').hidden = series;
+  $('seriesNote').hidden = !series;
+  if (series) $('seriesNote').querySelector('a').href = ev.htmlLink;
+
+  if (!ev) {
+    form.date.value = openDay;
+    form.start.value = '09:00';
+  } else {
+    form.title.value = ev.summary || '';
+    form.location.value = ev.location || '';
+    form.notes.value = ev.description || '';
+    form.allDay.checked = !!ev.start.date;
+    if (ev.start.date) {
+      form.date.value = ev.start.date;
+      const last = new Date(Date.parse(ev.end.date + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10);
+      if (last > ev.start.date) form.endDate.value = last;
+    } else {
+      form.date.value = ev.start.dateTime.slice(0, 10);
+      form.start.value = ev.start.dateTime.slice(11, 16);
+      form.end.value = ev.end.dateTime.slice(11, 16);
+    }
+    const r = ev.reminders;
+    const val = !r || r.useDefault ? 'default' : !r.overrides?.length ? 'none' : String(r.overrides[0].minutes);
+    if (![...form.reminder.options].some(o => o.value === val)) form.reminder.add(new Option(`${val} 分鐘前`, val));
+    form.reminder.value = val;
+  }
+  syncAllDay();
+  editDlg.showModal();
+  form.title.focus();
+}
+
+form.onsubmit = async e => {
+  e.preventDefault();
+  const body = toEventBody({
+    title: form.title.value.trim(), allDay: form.allDay.checked, date: form.date.value, endDate: form.endDate.value,
+    start: form.start.value, end: form.end.value, location: form.location.value.trim(), notes: form.notes.value.trim(),
+    reminder: form.reminder.value, repeat: editing?.recurringEventId ? '' : form.repeat.value, tz: TZ,
+  });
+  if (await act(form, () => G.saveEvent(body, editing?.id))) editDlg.close();
+};
+
+$('delEvent').onclick = async () => {
+  const extra = editing.recurringEventId ? '（只刪這一次）' : '';
+  if (!confirm(`要刪除「${editing.summary || '這個行程'}」嗎？${extra}`)) return;
+  if (await act(form, () => G.deleteEvent(editing.id))) editDlg.close();
+};
+
+// ---------- dialogs, navigation ----------
+
+document.querySelectorAll('[data-close]').forEach(b => (b.onclick = () => b.closest('dialog').close()));
+document.querySelectorAll('dialog').forEach(d => d.addEventListener('click', e => e.target === d && d.close()));
+const anyOpen = () => [dayDlg, todoDlg, editDlg].some(d => d.open);
+
+function go(n) {
+  month = (month + n + 12) % 12;
+  events = [];
+  regroup();
+  layout();
+  load();
+}
+$('prev').onclick = () => go(-1);
+$('next').onclick = () => go(1);
+addEventListener('keydown', e => {
+  if (anyOpen() || e.target.matches('input, textarea, select')) return;
+  if (e.key === 'ArrowLeft') go(-1);
+  if (e.key === 'ArrowRight') go(1);
+});
+let sx = null;
+addEventListener('touchstart', e => (sx = anyOpen() ? null : e.touches[0].clientX), { passive: true });
+addEventListener('touchend', e => {
+  if (sx == null) return;
+  const dx = e.changedTouches[0].clientX - sx;
+  sx = null;
+  if (Math.abs(dx) > 60) go(dx < 0 ? 1 : -1);
+});
+addEventListener('resize', layout);
+// pick up what Muse or the phone added while this tab was in the background
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && G.isSignedIn() && load());
+
+layout();
+updateBar();
+load();
