@@ -112,7 +112,6 @@
   /* opening cover: covers the calendar on load, tap/key or 3s to close */
   #cover { position: fixed; inset: 0; z-index: 20; background: #0b0d18; display: grid; place-items: center; cursor: pointer; transition: opacity .9s, transform .9s, filter .9s; }
   #cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-  #cover b { font-size: min(30vw, 40vh); letter-spacing: .05em; color: var(--accent); font-weight: 800; }
   #cover > * { grid-area: 1 / 1; }
   #cover.out { opacity: 0; transform: scale(1.15); filter: blur(10px); pointer-events: none; }
 </style>
@@ -185,7 +184,6 @@
 </dialog>
 
 <div id="cover" role="button" tabindex="0" aria-label="進入行事曆">
-  <b>2027</b>
   <picture>
     <source media="(max-aspect-ratio: 1/1)">
     <img alt="" onerror="this.remove()">
