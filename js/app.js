@@ -346,4 +346,5 @@ document.addEventListener('visibilitychange', () => document.visibilityState ===
 
 layout();
 updateBar();
+G.keepSignedIn(load);
 load();
