@@ -30,6 +30,13 @@
   .day.task::after { display: block; right: 34%; background: #6bc8ff; box-shadow: 0 0 6px 1px #6bc8ff; }
   .day.ev:not(.task)::before { left: 43.5%; }
   .day.task:not(.ev)::after { right: 43.5%; }
+  .title { position: absolute; transform: translate(-50%, -50%); border: 0; padding: 0; background: transparent; border-radius: 12px; cursor: pointer; }
+  .title:hover, .title:focus-visible { background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent); outline: none; }
+  .months { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 12px 16px 16px; }
+  .months button { border: 0; padding: 0; background: none; cursor: pointer; border-radius: 10px; overflow: hidden; position: relative; }
+  .months img { width: 100%; aspect-ratio: 640 / 1138; object-fit: cover; display: block; }
+  .months span { position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 0; background: rgba(0,0,0,.55); font-size: 13px; }
+  .months button.on { box-shadow: 0 0 0 3px var(--accent); }
   .grid .day { background: rgba(255,80,80,.25); box-shadow: 0 0 0 1px #f55; }
 
   .nav { position: fixed; top: 50%; transform: translateY(-50%); width: 40px; height: 80px; border: 0; border-radius: 12px;
@@ -100,10 +107,16 @@
 <button class="nav" id="prev" aria-label="上個月">‹</button>
 <button class="nav" id="next" aria-label="下個月">›</button>
 <div class="bar">
+  <button class="chip" id="todayBtn" hidden>回到今天</button>
   <button class="chip" id="todoBtn" hidden>待辦<span class="n" id="todoN" hidden></span></button>
   <button class="chip" id="authBtn">登入 Google</button>
 </div>
 <div id="toast" role="alert"></div>
+
+<dialog id="monthDlg" aria-labelledby="monthTitle">
+  <div class="dh"><b id="monthTitle">選月份</b><button class="x" data-close aria-label="關閉">×</button></div>
+  <div class="months" id="months"></div>
+</dialog>
 
 <dialog id="dayDlg" aria-labelledby="dayTitle">
   <div class="dh"><b id="dayTitle"></b><button class="x" data-close aria-label="關閉">×</button></div>
