@@ -12,7 +12,7 @@ export const isConfigured = () => !!CLIENT_ID;
 let saved = JSON.parse(localStorage.getItem(KEY) || 'null');
 export const isSignedIn = () => !!saved && saved.exp > Date.now();
 
-let client;
+let client, needConsent = false;
 function loadGis() {
   if (window.google?.accounts?.oauth2) return Promise.resolve();
   return new Promise((resolve, reject) => {
@@ -31,13 +31,19 @@ export async function signIn() {
     client ||= google.accounts.oauth2.initTokenClient({ client_id: CLIENT_ID, scope: SCOPES, callback: () => {} });
     client.callback = r => {
       if (r.error) return reject(new Error(r.error_description || r.error));
+      // Google lets users untick single scopes; without both, every load would fail
+      if (!google.accounts.oauth2.hasGrantedAllScopes(r, ...SCOPES.split(' '))) {
+        needConsent = true;
+        return reject(new Error('需要同時允許「日曆」和「待辦」兩項權限，請再登入一次並全部勾選'));
+      }
+      needConsent = false;
       // refresh a minute early so a call never starts with a token about to die
       saved = { token: r.access_token, exp: Date.now() + (r.expires_in - 60) * 1000 };
       localStorage.setItem(KEY, JSON.stringify(saved));
       resolve();
     };
     client.error_callback = e => reject(new Error(e.message || e.type));
-    client.requestAccessToken({ prompt: saved ? '' : 'consent' });
+    client.requestAccessToken({ prompt: saved && !needConsent ? '' : 'consent' });
   });
 }
 
@@ -49,12 +55,17 @@ export function signOut() {
 
 async function api(url, { method = 'GET', body } = {}) {
   if (!isSignedIn()) throw new AuthError('請重新登入');
+  const token = saved.token;
   const res = await fetch(url, {
     method,
-    headers: { Authorization: `Bearer ${saved.token}`, ...(body && { 'Content-Type': 'application/json' }) },
+    headers: { Authorization: `Bearer ${token}`, ...(body && { 'Content-Type': 'application/json' }) },
     body: body && JSON.stringify(body),
   });
-  if (res.status === 401) { saved = null; localStorage.removeItem(KEY); throw new AuthError('請重新登入'); }
+  if (res.status === 401) {
+    // a slow request from before a re-login must not throw away the new token
+    if (saved?.token === token) { saved = null; localStorage.removeItem(KEY); }
+    throw new AuthError('請重新登入');
+  }
   if (!res.ok) throw new Error(`Google 回應錯誤 ${res.status}`);
   return res.status === 204 ? null : res.json();
 }
@@ -63,7 +74,7 @@ async function all(url) {
   const items = [];
   let page = '';
   do {
-    const r = await api(url + (page ? `&pageToken=${page}` : ''));
+    const r = await api(url + (page ? `&pageToken=${encodeURIComponent(page)}` : ''));
     items.push(...(r.items || []));
     page = r.nextPageToken;
   } while (page);

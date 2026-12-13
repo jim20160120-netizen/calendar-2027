@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { eventDays, taskDay, toEventBody, groupByDay } from '../js/model.js';
+import { eventDays, taskDay, toEventBody, groupByDay, isLongTimed } from '../js/model.js';
 
 test('an all-day event spanning months covers every day, end date excluded', () => {
   const ev = { start: { date: '2027-01-31' }, end: { date: '2027-02-03' } };
@@ -30,32 +30,51 @@ const base = { title: '牙醫', allDay: false, date: '2027-01-12', start: '14:00
 
 test('toEventBody builds an all-day event with an exclusive end date', () => {
   const b = toEventBody({ ...base, allDay: true, date: '2027-01-31' });
-  assert.deepEqual(b.start, { date: '2027-01-31' });
-  assert.deepEqual(b.end, { date: '2027-02-01' });
+  assert.equal(b.start.date, '2027-01-31');
+  assert.equal(b.end.date, '2027-02-01');
 });
 
 test('toEventBody keeps a multi-day all-day event through its last day', () => {
   const b = toEventBody({ ...base, allDay: true, date: '2027-01-31', endDate: '2027-02-02' });
-  assert.deepEqual(b.end, { date: '2027-02-03' });
+  assert.equal(b.end.date, '2027-02-03');
 });
 
 test('toEventBody defaults a timed event to one hour in the given time zone', () => {
   const b = toEventBody(base);
   assert.equal(b.summary, '牙醫');
-  assert.deepEqual(b.start, { dateTime: '2027-01-12T14:00:00', timeZone: 'Asia/Taipei' });
-  assert.deepEqual(b.end, { dateTime: '2027-01-12T15:00:00', timeZone: 'Asia/Taipei' });
-  assert.deepEqual(b.reminders, { useDefault: true });
+  assert.deepEqual(b.start, { dateTime: '2027-01-12T14:00:00', timeZone: 'Asia/Taipei', date: null });
+  assert.deepEqual(b.end, { dateTime: '2027-01-12T15:00:00', timeZone: 'Asia/Taipei', date: null });
+  assert.deepEqual(b.reminders, { useDefault: true, overrides: [] });
   assert.equal(b.recurrence, undefined);
 });
 
 test('toEventBody rolls a default end past midnight into the next day', () => {
-  assert.deepEqual(toEventBody({ ...base, start: '23:30' }).end, { dateTime: '2027-01-13T00:30:00', timeZone: 'Asia/Taipei' });
+  assert.equal(toEventBody({ ...base, start: '23:30' }).end.dateTime, '2027-01-13T00:30:00');
 });
 
 test('toEventBody maps reminder minutes, no reminder, and weekly repeat', () => {
   assert.deepEqual(toEventBody({ ...base, reminder: 30 }).reminders, { useDefault: false, overrides: [{ method: 'popup', minutes: 30 }] });
   assert.deepEqual(toEventBody({ ...base, reminder: 'none' }).reminders, { useDefault: false, overrides: [] });
   assert.deepEqual(toEventBody({ ...base, repeat: 'WEEKLY' }).recurrence, ['RRULE:FREQ=WEEKLY']);
+});
+
+test('toEventBody clears the other start/end form so a PATCH can switch all-day and timed', () => {
+  const all = toEventBody({ ...base, allDay: true });
+  assert.deepEqual(all.start, { date: '2027-01-12', dateTime: null, timeZone: null });
+  const timed = toEventBody(base);
+  assert.equal(timed.start.date, null);
+  assert.equal(timed.end.date, null);
+});
+
+test('toEventBody clears old overrides when switching back to default reminders', () => {
+  assert.deepEqual(toEventBody(base).reminders, { useDefault: true, overrides: [] });
+});
+
+test('isLongTimed flags timed events lasting 24 hours or more', () => {
+  const ev = (s, e) => ({ start: { dateTime: s }, end: { dateTime: e } });
+  assert.equal(isLongTimed(ev('2027-01-10T09:00:00+08:00', '2027-01-12T17:00:00+08:00')), true);
+  assert.equal(isLongTimed(ev('2027-01-12T23:00:00+08:00', '2027-01-13T01:00:00+08:00')), false);
+  assert.equal(isLongTimed({ start: { date: '2027-01-10' }, end: { date: '2027-01-13' } }), false);
 });
 
 test('groupByDay files events and dated tasks per day and keeps undated tasks apart', () => {

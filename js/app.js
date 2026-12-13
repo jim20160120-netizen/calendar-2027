@@ -1,6 +1,6 @@
 import { LAYOUT, cellRect, daysInMonth } from './layout.js';
 import { NUMBER_BOX, pickAccent, themeVars } from './theme.js';
-import { groupByDay, toEventBody } from './model.js';
+import { groupByDay, toEventBody, isLongTimed } from './model.js';
 import * as G from './google.js';
 
 const $ = id => document.getElementById(id);
@@ -20,18 +20,30 @@ let openDay = null, editing = null;
 if (new URLSearchParams(location.search).has('grid')) document.body.classList.add('grid');
 
 let toastTimer;
-function toast(msg) {
+const hideToast = () => ($('toast').style.display = 'none');
+function toast(msg, action) {
   const t = $('toast');
-  t.textContent = msg;
+  // put it inside the open modal dialog; anything outside is covered and unclickable
+  ([editDlg, todoDlg, dayDlg].find(d => d.open) || document.body).append(t);
+  t.replaceChildren(msg);
+  if (action) {
+    const b = document.createElement('button');
+    b.className = 'btn';
+    b.textContent = action.label;
+    b.onclick = action.run;
+    t.append(' ', b);
+  }
   t.style.display = 'block';
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (t.style.display = 'none'), 4000);
+  if (!action) toastTimer = setTimeout(hideToast, 4000);
 }
 
 function handle(e) {
-  // keep what is on screen (and typed) so it can be retried after signing in again
-  if (e instanceof G.AuthError) { updateBar(); toast('登入已過期，請按右上角「登入 Google」再試一次'); }
-  else toast(e.message || String(e));
+  // keep what is on screen (and typed) so it can be retried right after signing in again
+  if (e instanceof G.AuthError) {
+    updateBar();
+    toast('登入已過期，重新登入後再按一次。', { label: '重新登入', run: () => { hideToast(); signIn(); } });
+  } else toast(e.message || String(e));
 }
 
 // ---------- image, theme, day buttons ----------
@@ -83,12 +95,14 @@ function drawDays() {
 async function load() {
   if (!G.isSignedIn()) { events = []; tasks = []; return regroup(); }
   const m = month;
-  try {
-    const [ev, ts] = await Promise.all([G.listEvents(m), G.listTasks()]);
-    if (m !== month) return; // user moved on while this was loading
-    events = ev; tasks = ts.filter(t => !t.deleted);
-  } catch (e) { return handle(e); }
+  // one failing list (e.g. Tasks down) must not blank the other
+  const [ev, ts] = await Promise.allSettled([G.listEvents(m), G.listTasks()]);
+  if (m !== month) return; // user moved on while this was loading
+  if (ev.status === 'fulfilled') events = ev.value;
+  if (ts.status === 'fulfilled') tasks = ts.value.filter(t => !t.deleted);
   regroup();
+  const failed = [ev, ts].find(r => r.status === 'rejected');
+  if (failed) handle(failed.reason);
 }
 
 function regroup() {
@@ -101,6 +115,7 @@ function regroup() {
 
 // Run a Google change, then reload. Inputs are left untouched when it fails.
 async function act(el, fn) {
+  if (el?.classList.contains('busy')) return false; // Enter pressed twice would otherwise create duplicates
   el?.classList.add('busy');
   try { await fn(); await load(); return true; }
   catch (e) { handle(e); return false; }
@@ -141,7 +156,9 @@ function taskItem(t) {
   li.querySelector('input').checked = t.status === 'completed';
   li.querySelector('.main div').textContent = t.title || '（沒有標題）';
   li.querySelector('.sub').textContent = t.notes || '';
-  li.querySelector('input').onchange = e => act(li, () => G.setTaskDone(t.id, e.target.checked));
+  li.querySelector('input').onchange = async e => {
+    if (!(await act(li, () => G.setTaskDone(t.id, e.target.checked)))) e.target.checked = !e.target.checked;
+  };
   li.querySelector('.del').onclick = () => confirm(`要刪除待辦「${t.title}」嗎？`) && act(li, () => G.deleteTask(t.id));
   return li;
 }
@@ -233,15 +250,20 @@ function syncAllDay() {
 }
 form.allDay.onchange = syncAllDay;
 
+let origReminder = null;
 function openEdit(ev) {
   editing = ev;
   form.reset();
   $('editTitle').textContent = ev ? '修改行程' : '新增行程';
   $('delEvent').hidden = !ev;
-  const series = !!ev?.recurringEventId;
+  const series = !!ev?.recurringEventId, long = !!ev && isLongTimed(ev);
   form.querySelector('.repeat').hidden = series;
-  $('seriesNote').hidden = !series;
-  if (series) $('seriesNote').querySelector('a').href = ev.htmlLink;
+  const note = $('gcalNote');
+  note.hidden = !(series || long);
+  note.querySelector('span').textContent = long
+    ? '這個行程超過一天，這裡沒辦法修改，請' : '這是重複行程，這裡只會改這一次。要改整個系列，請';
+  note.querySelector('a').href = ev?.htmlLink || '';
+  $('saveEvent').disabled = long; // saving would cut it down to one day
 
   if (!ev) {
     form.date.value = openDay;
@@ -265,6 +287,7 @@ function openEdit(ev) {
     if (![...form.reminder.options].some(o => o.value === val)) form.reminder.add(new Option(`${val} 分鐘前`, val));
     form.reminder.value = val;
   }
+  origReminder = ev ? form.reminder.value : null;
   syncAllDay();
   editDlg.showModal();
   form.title.focus();
@@ -275,8 +298,11 @@ form.onsubmit = async e => {
   const body = toEventBody({
     title: form.title.value.trim(), allDay: form.allDay.checked, date: form.date.value, endDate: form.endDate.value,
     start: form.start.value, end: form.end.value, location: form.location.value.trim(), notes: form.notes.value.trim(),
-    reminder: form.reminder.value, repeat: editing?.recurringEventId ? '' : form.repeat.value, tz: TZ,
+    reminder: form.reminder.value, repeat: editing?.recurringEventId ? '' : form.repeat.value,
+    tz: editing?.start.timeZone || TZ, // keep an event's own zone so editing doesn't move it
   });
+  // the form shows one popup reminder; leave untouched reminders (e.g. email ones) as they are
+  if (editing && form.reminder.value === origReminder) delete body.reminders;
   if (await act(form, () => G.saveEvent(body, editing?.id))) editDlg.close();
 };
 

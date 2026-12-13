@@ -88,8 +88,10 @@
   .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
   .actions .danger { margin-right: auto; }
 
-  #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #2a1d24; color: #ffd0d0;
-    border: 1px solid rgba(255,120,120,.4); padding: 8px 14px; border-radius: 10px; font-size: 14px; display: none; z-index: 10; }
+  #toast { position: fixed; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translateX(-50%); width: max-content; max-width: 92vw;
+    background: #2a1d24; color: #ffd0d0; border: 1px solid rgba(255,120,120,.4); padding: 8px 14px; border-radius: 10px; font-size: 14px; display: none; z-index: 10; }
+  #toast .btn { margin-left: 6px; padding: 4px 10px; }
+  .btn:disabled { opacity: .4; cursor: default; }
   .busy { opacity: .6; pointer-events: none; }
 </style>
 </head>
@@ -139,11 +141,11 @@
         <option value="MONTHLY">每月</option><option value="YEARLY">每年</option>
       </select></label>
     </div>
-    <p class="note" id="seriesNote" hidden>這是重複行程，這裡只會改這一次。要改整個系列，請<a target="_blank" rel="noopener">在 Google 日曆打開</a>。</p>
+    <p class="note" id="gcalNote" hidden><span></span><a target="_blank" rel="noopener">在 Google 日曆打開</a>。</p>
     <div class="actions">
       <button type="button" class="btn danger" id="delEvent">刪除</button>
       <button type="button" class="btn ghost" data-close>取消</button>
-      <button class="btn">儲存</button>
+      <button class="btn" id="saveEvent">儲存</button>
     </div>
   </form>
 </dialog>
