@@ -1,6 +1,6 @@
 import { LAYOUT, cellRect, daysInMonth } from './layout.js';
 import { NUMBER_BOX, pickAccent, themeVars } from './theme.js';
-import { groupByDay, toEventBody, isLongTimed } from './model.js';
+import { groupByDay, toEventBody, isLongTimed, holidayDays } from './model.js';
 import * as G from './google.js';
 
 const $ = id => document.getElementById(id);
@@ -14,7 +14,7 @@ const dayDlg = $('dayDlg'), todoDlg = $('todoDlg'), editDlg = $('editDlg'), form
 const now = new Date();
 const today = now.getFullYear() === 2027 ? dayKey(now.getMonth(), now.getDate()) : null;
 let month = today ? now.getMonth() : 0;
-let kind, events = [], tasks = [], grouped = { days: {}, undated: [] };
+let kind, events = [], tasks = [], holidays = {}, grouped = { days: {}, undated: [] };
 let openDay = null, editing = null;
 
 if (new URLSearchParams(location.search).has('grid')) document.body.classList.add('grid');
@@ -84,7 +84,14 @@ function drawDays() {
     if (info?.events.length) b.classList.add('ev');
     if (info?.tasks.some(t => t.status !== 'completed')) b.classList.add('task');
     if (key === today) b.classList.add('today');
-    b.setAttribute('aria-label', `${month + 1} 月 ${d} 日${info?.events.length ? `，${info.events.length} 個行程` : ''}`);
+    const hol = holidays[key] || [], mark = hol.find(h => h.kind === 'work') || hol.find(h => h.kind === 'off');
+    if (mark) {
+      const s = document.createElement('span');
+      s.className = `hol ${mark.kind}`;
+      b.append(s);
+    }
+    const names = hol.map(h => h.name).join('、');
+    b.setAttribute('aria-label', `${month + 1} 月 ${d} 日${names ? `，${names}` : ''}${info?.events.length ? `，${info.events.length} 個行程` : ''}`);
     b.onclick = () => openDayDlg(key);
     stage.appendChild(b);
   }
@@ -93,13 +100,15 @@ function drawDays() {
 // ---------- data ----------
 
 async function load() {
-  if (!G.isSignedIn()) { events = []; tasks = []; return regroup(); }
+  if (!G.isSignedIn()) { events = []; tasks = []; holidays = {}; return regroup(); }
   const m = month;
   // one failing list (e.g. Tasks down) must not blank the other
-  const [ev, ts] = await Promise.allSettled([G.listEvents(m), G.listTasks()]);
+  const [ev, ts, hs] = await Promise.allSettled([G.listEvents(m), G.listTasks(), G.listHolidays(m)]);
   if (m !== month) return; // user moved on while this was loading
   if (ev.status === 'fulfilled') events = ev.value;
   if (ts.status === 'fulfilled') tasks = ts.value.filter(t => !t.deleted);
+  // holidays are extra: a failure there just leaves the markers off, no error toast
+  holidays = hs.status === 'fulfilled' ? holidayDays(hs.value) : {};
   regroup();
   const failed = [ev, ts].find(r => r.status === 'rejected');
   if (failed) handle(failed.reason);
@@ -198,6 +207,12 @@ function renderDay() {
   const body = $('dayBody');
   const typed = body.querySelector('form.add input')?.value; // survives the redraw after a reload
   body.replaceChildren();
+  for (const h of holidays[openDay] || []) {
+    const p = document.createElement('p');
+    p.className = `holname ${h.kind}`;
+    p.textContent = h.name;
+    body.append(p);
+  }
   if (!G.isSignedIn()) return body.append(signInBlock());
 
   const info = grouped.days[openDay] || { events: [], tasks: [] };
@@ -320,7 +335,7 @@ const anyOpen = () => [dayDlg, todoDlg, editDlg].some(d => d.open);
 
 function go(n) {
   month = (month + n + 12) % 12;
-  events = [];
+  events = []; holidays = {};
   regroup();
   layout();
   load();
