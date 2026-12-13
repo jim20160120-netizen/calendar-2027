@@ -81,7 +81,10 @@ function drawDays() {
     const b = document.createElement('button');
     b.className = 'day';
     Object.assign(b.style, { left: r.left + '%', top: r.top + '%', width: r.width + '%', height: r.height + '%' });
-    if (info?.events.length) b.classList.add('ev');
+    if (info?.events.length) {
+      b.classList.add('ev');
+      b.title = info.events.map(e => e.summary || '（沒有標題）').join('\n'); // native hover tooltip on desktop
+    }
     if (info?.tasks.some(t => t.status !== 'completed')) b.classList.add('task');
     if (key === today) b.classList.add('today');
     b.setAttribute('aria-label', `${month + 1} 月 ${d} 日${info?.events.length ? `，${info.events.length} 個行程` : ''}`);
