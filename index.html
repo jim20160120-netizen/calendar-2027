@@ -121,6 +121,7 @@
 <button class="nav" id="prev" aria-label="上個月">‹</button>
 <button class="nav" id="next" aria-label="下個月">›</button>
 <div class="bar">
+  <button class="chip" id="soundBtn" aria-label="點擊音效" title="點擊音效">🔇</button>
   <button class="chip" id="todayBtn" hidden>回到今天</button>
   <button class="chip" id="weekBtn" hidden>7 天</button>
   <button class="chip" id="todoBtn" hidden>待辦<span class="n" id="todoN" hidden></span></button>
@@ -194,8 +195,8 @@
   (() => {
     const c = document.getElementById('cover');
     const n = 1 + Math.floor(Math.random() * 8); // 8 = number of files in img/cover/desktop and img/cover/mobile
-    c.querySelector('source').srcset = `img/cover/mobile/${n}.jpg`;
-    c.querySelector('img').src = `img/cover/desktop/${n}.jpg`;
+    c.querySelector('source').srcset = `img/cover/mobile/${n}.webp`;
+    c.querySelector('img').src = `img/cover/desktop/${n}.webp`;
     const close = () => {
       if (c.classList.contains('out')) return;
       c.classList.add('out'); setTimeout(() => c.remove(), 900); removeEventListener('keydown', close);

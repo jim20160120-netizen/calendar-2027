@@ -2,6 +2,7 @@ import { LAYOUT, cellRect, daysInMonth } from './layout.js';
 import { NUMBER_BOX, pickAccent, themeVars } from './theme.js';
 import { groupByDay, toEventBody, isLongTimed, holidayDays, eventDays, taskDay } from './model.js';
 import * as G from './google.js';
+import * as sfx from './sound.js';
 
 const $ = id => document.getElementById(id);
 const WEEK = '日一二三四五六';
@@ -55,7 +56,7 @@ function layout() {
   const s = Math.min(innerWidth / L.w, innerHeight / L.h); // whole image visible, so % positions stay on it
   stage.style.width = L.w * s + 'px';
   stage.style.height = L.h * s + 'px';
-  const src = `img/${kind}/${pad(month + 1)}.jpg`;
+  const src = monthSrc(month);
   if (!img.src.endsWith(src)) img.src = src;
   img.alt = `2027 年 ${month + 1} 月`;
   drawDays();
@@ -384,11 +385,10 @@ const monthDlg = $('monthDlg');
 const anyOpen = () => [dayDlg, weekDlg, todoDlg, editDlg, monthDlg].some(d => d.open);
 
 function openMonths() {
-  // shortcut: thumbnails are the full phone images (~300 KB each); add small files if it feels slow
   $('months').replaceChildren(...Array.from({ length: 12 }, (_, m) => {
     const b = document.createElement('button');
     b.className = m === month ? 'on' : '';
-    b.innerHTML = `<img src="img/mobile/${pad(m + 1)}.jpg" alt=""><span>${m + 1} 月</span>`;
+    b.innerHTML = `<img src="img/thumb/${pad(m + 1)}.webp" alt=""><span>${m + 1} 月</span>`;
     b.onclick = () => { monthDlg.close(); show(m); };
     return b;
   }));
@@ -396,13 +396,30 @@ function openMonths() {
 }
 $('todayBtn').onclick = () => show(home());
 
-const go = n => show(month + n);
-function show(m) {
-  month = (m + 12) % 12;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const monthSrc = m => `img/${kind}/${pad(m + 1)}.webp`;
+let target = month; // month being switched to; differs from `month` while its image loads
+const go = n => show(target + n, n);
+async function show(m, dir = Math.sign(m - month)) {
+  m = (m + 12) % 12;
+  if (m === target) return;
+  target = m;
+  sfx.flip(dir);
+  // swap only once the new image is decoded, so it never shows half-loaded under the day buttons
+  const pre = new Image();
+  pre.src = monthSrc(m);
+  await pre.decode().catch(() => {});
+  if (m !== target) return; // flipped again while loading
+  month = m;
   events = []; holidays = {};
   regroup();
   layout();
   load();
+  stage.animate(reduceMotion.matches
+    ? [{ opacity: 0 }, {}]
+    : [{ opacity: 0, transform: `translateX(${dir * 4}%) scale(.97)`, filter: 'blur(6px)' }, {}],
+  { duration: reduceMotion.matches ? 150 : 380, easing: 'cubic-bezier(.2,.7,.2,1)' });
+  for (const n of [m + 1, m + 11]) new Image().src = monthSrc(n % 12); // warm next/previous so the next flip is instant
 }
 $('prev').onclick = () => go(-1);
 $('next').onclick = () => go(1);
@@ -420,6 +437,13 @@ addEventListener('touchend', e => {
   if (Math.abs(dx) > 60) go(dx < 0 ? 1 : -1);
 });
 addEventListener('resize', layout);
+
+const soundBtn = $('soundBtn');
+const paintSound = () => { soundBtn.textContent = sfx.isOn() ? '🔊' : '🔇'; soundBtn.setAttribute('aria-pressed', sfx.isOn()); };
+soundBtn.onclick = () => { sfx.setOn(!sfx.isOn()); paintSound(); };
+paintSound();
+// month arrows and picker tiles get the flip sound from show() instead
+document.addEventListener('click', e => e.target.closest('button:not(.nav):not(.months button)') && sfx.tap());
 // pick up what Muse or the phone added while this tab was in the background
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && G.isSignedIn() && load());
 // move the today outline past midnight when the page stays open (e.g. pinned to the home screen)
