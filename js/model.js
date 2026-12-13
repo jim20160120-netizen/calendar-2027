@@ -1,0 +1,55 @@
+// Turn Google Calendar / Tasks data into per-day lists, and form input into event bodies.
+// Dates are 'YYYY-MM-DD' strings throughout; arithmetic goes through UTC so DST never shifts a day.
+
+const addDays = (day, n) => new Date(Date.parse(day + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+
+export function eventDays(ev) {
+  let first, last;
+  if (ev.start.date) {
+    first = ev.start.date;
+    last = addDays(ev.end.date, -1); // all-day end date is exclusive
+  } else {
+    // dateTime carries the calendar's own offset, so its date part is the local date
+    first = ev.start.dateTime.slice(0, 10);
+    last = ev.end.dateTime.slice(0, 10);
+    if (last > first && ev.end.dateTime.slice(11, 19) === '00:00:00') last = addDays(last, -1);
+  }
+  const days = [];
+  for (let d = first; d <= last; d = addDays(d, 1)) days.push(d);
+  return days.length ? days : [first];
+}
+
+export const taskDay = task => task.due?.slice(0, 10) ?? null;
+
+// form: { title, allDay, date, start, end, location, notes, reminder: 'default'|'none'|minutes, repeat: ''|'DAILY'|..., tz }
+export function toEventBody(f) {
+  const body = { summary: f.title, location: f.location, description: f.notes };
+  if (f.allDay) {
+    body.start = { date: f.date };
+    body.end = { date: addDays(f.date, 1) };
+  } else {
+    const toMin = t => +t.slice(0, 2) * 60 + +t.slice(3, 5);
+    const startMin = toMin(f.start);
+    let endMin = f.end ? toMin(f.end) : startMin + 60;
+    if (endMin <= startMin && f.end) endMin += 24 * 60; // an end before the start means past midnight
+    const endDate = addDays(f.date, Math.floor(endMin / 1440));
+    const hhmm = m => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    body.start = { dateTime: `${f.date}T${f.start}:00`, timeZone: f.tz };
+    body.end = { dateTime: `${endDate}T${hhmm(endMin)}:00`, timeZone: f.tz };
+  }
+  body.reminders = f.reminder === 'default' ? { useDefault: true }
+    : { useDefault: false, overrides: f.reminder === 'none' ? [] : [{ method: 'popup', minutes: +f.reminder }] };
+  if (f.repeat) body.recurrence = [`RRULE:FREQ=${f.repeat}`];
+  return body;
+}
+
+export function groupByDay(events, tasks) {
+  const days = {}, undated = [];
+  const slot = d => (days[d] ||= { events: [], tasks: [] });
+  for (const ev of events) for (const d of eventDays(ev)) slot(d).events.push(ev);
+  for (const t of tasks) {
+    const d = taskDay(t);
+    d ? slot(d).tasks.push(t) : undated.push(t);
+  }
+  return { days, undated };
+}
