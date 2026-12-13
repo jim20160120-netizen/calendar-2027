@@ -81,8 +81,10 @@ async function all(url) {
   return items;
 }
 
-export function listEvents(month) {
-  const min = new Date(2027, month, 1).toISOString(), max = new Date(2027, month + 1, 1).toISOString();
+export const listEvents = month => listEventsBetween(new Date(2027, month, 1), new Date(2027, month + 1, 1));
+
+export function listEventsBetween(from, to) {
+  const min = from.toISOString(), max = to.toISOString();
   // without timeZone Google may answer in UTC ('…Z'), and model.js reads the date straight from dateTime
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return all(`${CAL}?singleEvents=true&orderBy=startTime&maxResults=250&timeZone=${encodeURIComponent(tz)}&timeMin=${encodeURIComponent(min)}&timeMax=${encodeURIComponent(max)}`);
