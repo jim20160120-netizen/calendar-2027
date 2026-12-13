@@ -30,6 +30,14 @@
   .day.task::after { display: block; right: 34%; background: #6bc8ff; box-shadow: 0 0 6px 1px #6bc8ff; }
   .day.ev:not(.task)::before { left: 43.5%; }
   .day.task:not(.ev)::after { right: 43.5%; }
+  /* holiday marker: small corner tag, red for days off, grey for make-up workdays */
+  .day .hol { position: absolute; top: 4%; right: 4%; width: 16%; aspect-ratio: 1; border-radius: 50%; pointer-events: none; }
+  .day .hol.off { background: #ff6b6b; box-shadow: 0 0 6px 1px #ff6b6b; }
+  .day .hol.work { background: #c9ccd8; box-shadow: 0 0 0 1px #0b0d18; }
+  .holname { margin: 10px 0 0; font-size: 14px; color: var(--muted); }
+  .holname::before { content: "●"; margin-right: 6px; color: var(--muted); }
+  .holname.off { color: #ff9b9b; } .holname.off::before { color: #ff6b6b; }
+  .holname.work::before { color: #c9ccd8; }
   .title { position: absolute; transform: translate(-50%, -50%); border: 0; padding: 0; background: transparent; border-radius: 12px; cursor: pointer; }
   .title:hover, .title:focus-visible { background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent); outline: none; }
   .months { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 12px 16px 16px; }

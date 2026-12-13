@@ -2,7 +2,10 @@
 import { CLIENT_ID } from './config.js';
 
 const SCOPES = 'https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/tasks';
-const CAL = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
+const CALS = 'https://www.googleapis.com/calendar/v3/calendars/';
+const CAL = CALS + 'primary/events';
+// Google's public Taiwan holidays calendar; readable with the calendar.events scope already granted
+const HOLIDAYS = CALS + encodeURIComponent('zh-tw.taiwan#holiday@group.v.calendar.google.com') + '/events';
 const TASKS = 'https://tasks.googleapis.com/tasks/v1/lists/@default/tasks';
 const KEY = 'gtoken';
 
@@ -106,12 +109,14 @@ async function all(url) {
   return items;
 }
 
-export function listEvents(month) {
+export function listEvents(month, cal = CAL) {
   const min = new Date(2027, month, 1).toISOString(), max = new Date(2027, month + 1, 1).toISOString();
   // without timeZone Google may answer in UTC ('…Z'), and model.js reads the date straight from dateTime
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return all(`${CAL}?singleEvents=true&orderBy=startTime&maxResults=250&timeZone=${encodeURIComponent(tz)}&timeMin=${encodeURIComponent(min)}&timeMax=${encodeURIComponent(max)}`);
+  return all(`${cal}?singleEvents=true&orderBy=startTime&maxResults=250&timeZone=${encodeURIComponent(tz)}&timeMin=${encodeURIComponent(min)}&timeMax=${encodeURIComponent(max)}`);
 }
+
+export const listHolidays = month => listEvents(month, HOLIDAYS);
 
 export const saveEvent = (body, id) => id
   ? api(`${CAL}/${encodeURIComponent(id)}`, { method: 'PATCH', body })
