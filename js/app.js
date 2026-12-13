@@ -1,6 +1,6 @@
 import { LAYOUT, cellRect, daysInMonth } from './layout.js';
 import { NUMBER_BOX, pickAccent, themeVars } from './theme.js';
-import { groupByDay, toEventBody, isLongTimed, holidayDays } from './model.js';
+import { groupByDay, toEventBody, isLongTimed, holidayDays, eventDays, taskDay } from './model.js';
 import * as G from './google.js';
 
 const $ = id => document.getElementById(id);
@@ -9,13 +9,13 @@ const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const pad = n => String(n).padStart(2, '0');
 const dayKey = (m, d) => `2027-${pad(m + 1)}-${pad(d)}`;
 const stage = $('stage'), img = $('img');
-const dayDlg = $('dayDlg'), todoDlg = $('todoDlg'), editDlg = $('editDlg'), form = $('editForm');
+const dayDlg = $('dayDlg'), weekDlg = $('weekDlg'), todoDlg = $('todoDlg'), editDlg = $('editDlg'), form = $('editForm');
 
 const todayKey = () => { const n = new Date(); return n.getFullYear() === 2027 ? dayKey(n.getMonth(), n.getDate()) : null; };
 let today = todayKey();
 const home = () => (today ? +today.slice(5, 7) - 1 : 0); // before 2027 "today" means January
 let month = home();
-let kind, events = [], tasks = [], holidays = {}, grouped = { days: {}, undated: [] };
+let kind, events = [], weekEvents = [], tasks = [], holidays = {}, grouped = { days: {}, undated: [] };
 let openDay = null, editing = null;
 
 if (new URLSearchParams(location.search).has('grid')) document.body.classList.add('grid');
@@ -25,7 +25,7 @@ const hideToast = () => ($('toast').style.display = 'none');
 function toast(msg, action) {
   const t = $('toast');
   // put it inside the open modal dialog; anything outside is covered and unclickable
-  ([editDlg, todoDlg, dayDlg].find(d => d.open) || document.body).append(t);
+  ([editDlg, todoDlg, weekDlg, dayDlg].find(d => d.open) || document.body).append(t);
   t.replaceChildren(msg);
   if (action) {
     const b = document.createElement('button');
@@ -115,14 +115,16 @@ async function load() {
   if (!G.isSignedIn()) { events = []; tasks = []; holidays = {}; return regroup(); }
   const m = month;
   // one failing list (e.g. Tasks down) must not blank the other
-  const [ev, ts, hs] = await Promise.allSettled([G.listEvents(m), G.listTasks(), G.listHolidays(m)]);
+  const [ev, ts, hs, wk] = await Promise.allSettled([G.listEvents(m), G.listTasks(), G.listHolidays(m), weekDlg.open && G.listEventsBetween(...weekRange())]);
   if (m !== month) return; // user moved on while this was loading
   if (ev.status === 'fulfilled') events = ev.value;
   if (ts.status === 'fulfilled') tasks = ts.value.filter(t => !t.deleted);
   // holidays are extra: a failure there just leaves the markers off, no error toast
   holidays = hs.status === 'fulfilled' ? holidayDays(hs.value) : {};
+  if (wk.status === 'fulfilled' && wk.value) weekEvents = wk.value;
+  else if (wk.status === 'rejected') weekEvents ??= [];
   regroup();
-  const failed = [ev, ts].find(r => r.status === 'rejected');
+  const failed = [ev, ts, wk].find(r => r.status === 'rejected');
   if (failed) handle(failed.reason);
 }
 
@@ -132,6 +134,7 @@ function regroup() {
   updateBar();
   if (dayDlg.open) renderDay();
   if (todoDlg.open) renderTodo();
+  if (weekDlg.open) renderWeek();
 }
 
 // Run a Google change, then reload. Inputs are left untouched when it fails.
@@ -149,7 +152,7 @@ function updateBar() {
   const btn = $('authBtn');
   btn.disabled = !G.isConfigured();
   btn.textContent = !G.isConfigured() ? '尚未設定 Google' : G.isSignedIn() ? '登出' : '登入 Google';
-  $('todoBtn').hidden = !G.isSignedIn();
+  $('todoBtn').hidden = $('weekBtn').hidden = !G.isSignedIn();
   $('todayBtn').hidden = month === home();
   const n = grouped.undated.filter(t => t.status !== 'completed').length;
   $('todoN').hidden = !n;
@@ -168,6 +171,7 @@ $('authBtn').onclick = () => {
   load();
 };
 $('todoBtn').onclick = () => { renderTodo(); todoDlg.showModal(); };
+$('weekBtn').onclick = () => { weekEvents = null; renderWeek(); weekDlg.showModal(); load(); };
 
 // ---------- shared list pieces ----------
 
@@ -182,6 +186,19 @@ function taskItem(t) {
     if (!(await act(li, () => G.setTaskDone(t.id, e.target.checked)))) e.target.checked = !e.target.checked;
   };
   li.querySelector('.del').onclick = () => confirm(`要刪除待辦「${t.title}」嗎？`) && act(li, () => G.deleteTask(t.id));
+  return li;
+}
+
+function eventItem(ev, day) {
+  const li = document.createElement('li');
+  li.className = 'ev';
+  li.tabIndex = 0;
+  li.innerHTML = `<span class="t"></span><div class="main"><div></div><div class="sub"></div></div>`;
+  li.querySelector('.t').textContent = ev.start.date ? '整天' : ev.start.dateTime.slice(0, 10) === day ? ev.start.dateTime.slice(11, 16) : '續';
+  li.querySelector('.main div').textContent = ev.summary || '（沒有標題）';
+  li.querySelector('.sub').textContent = [ev.location, ev.recurringEventId && '重複'].filter(Boolean).join(' · ');
+  li.onclick = () => openEdit(ev);
+  li.onkeydown = e => e.key === 'Enter' && openEdit(ev);
   return li;
 }
 
@@ -233,18 +250,7 @@ function renderDay() {
   h1.innerHTML = '行程 <button class="link">＋ 新增行程</button>';
   h1.querySelector('button').onclick = () => openEdit(null);
   const ul1 = document.createElement('ul');
-  for (const ev of info.events) {
-    const li = document.createElement('li');
-    li.className = 'ev';
-    li.tabIndex = 0;
-    li.innerHTML = `<span class="t"></span><div class="main"><div></div><div class="sub"></div></div>`;
-    li.querySelector('.t').textContent = ev.start.date ? '整天' : ev.start.dateTime.slice(0, 10) === openDay ? ev.start.dateTime.slice(11, 16) : '續';
-    li.querySelector('.main div').textContent = ev.summary || '（沒有標題）';
-    li.querySelector('.sub').textContent = [ev.location, ev.recurringEventId && '重複'].filter(Boolean).join(' · ');
-    li.onclick = () => openEdit(ev);
-    li.onkeydown = e => e.key === 'Enter' && openEdit(ev);
-    ul1.append(li);
-  }
+  info.events.forEach(ev => ul1.append(eventItem(ev, openDay)));
   if (!info.events.length) ul1.innerHTML = '<li class="empty">這天沒有行程</li>';
 
   const h2 = document.createElement('h3');
@@ -254,6 +260,36 @@ function renderDay() {
   const add = addTaskForm(openDay);
   if (typed) add.querySelector('input').value = typed;
   body.append(h1, ul1, h2, ul2, add);
+}
+
+// ---------- next 7 days dialog ----------
+
+const localKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+function weekRange() {
+  const n = new Date(), from = new Date(n.getFullYear(), n.getMonth(), n.getDate());
+  return [from, new Date(n.getFullYear(), n.getMonth(), n.getDate() + 7)];
+}
+
+function renderWeek() {
+  const body = $('weekBody');
+  body.replaceChildren();
+  if (!weekEvents) return (body.innerHTML = '<p class="empty">載入中…</p>');
+  const [from] = weekRange();
+  const days = {};
+  for (const ev of weekEvents) for (const d of eventDays(ev)) (days[d] ||= { events: [], tasks: [] }).events.push(ev);
+  for (const t of tasks) { const d = taskDay(t); if (d) (days[d] ||= { events: [], tasks: [] }).tasks.push(t); }
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(from.getFullYear(), from.getMonth(), from.getDate() + i), key = localKey(d);
+    const info = days[key] || { events: [], tasks: [] };
+    const h = document.createElement('h3');
+    h.className = 'wk';
+    h.textContent = `${['今天', '明天'][i] ?? ''}${i < 2 ? ' · ' : ''}${d.getMonth() + 1} 月 ${d.getDate()} 日（${WEEK[d.getDay()]}）`;
+    const ul = document.createElement('ul');
+    info.events.forEach(ev => ul.append(eventItem(ev, key)));
+    info.tasks.forEach(t => ul.append(taskItem(t)));
+    if (!ul.children.length) ul.innerHTML = '<li class="empty">沒有安排</li>';
+    body.append(h, ul);
+  }
 }
 
 // ---------- undated to-do dialog ----------
@@ -345,7 +381,7 @@ $('delEvent').onclick = async () => {
 document.querySelectorAll('[data-close]').forEach(b => (b.onclick = () => b.closest('dialog').close()));
 document.querySelectorAll('dialog').forEach(d => d.addEventListener('click', e => e.target === d && d.close()));
 const monthDlg = $('monthDlg');
-const anyOpen = () => [dayDlg, todoDlg, editDlg, monthDlg].some(d => d.open);
+const anyOpen = () => [dayDlg, weekDlg, todoDlg, editDlg, monthDlg].some(d => d.open);
 
 function openMonths() {
   // shortcut: thumbnails are the full phone images (~300 KB each); add small files if it feels slow

@@ -69,6 +69,7 @@
   .dh b { font-size: 17px; color: var(--accent); }
   .x { background: none; border: 0; color: var(--muted); font-size: 24px; line-height: 1; cursor: pointer; padding: 0 4px; }
   .body { padding: 6px 16px 14px; overflow: auto; max-height: calc(88vh - 56px); }
+  h3.wk { font-size: 14px; letter-spacing: 0; color: var(--accent); justify-content: flex-start; gap: 6px; margin-top: 16px; }
   h3 { margin: 12px 0 4px; font-size: 12px; letter-spacing: .08em; color: var(--muted); font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
   ul { list-style: none; margin: 0; padding: 0; }
   li { display: flex; gap: 10px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--line); }
@@ -116,6 +117,7 @@
 <button class="nav" id="next" aria-label="下個月">›</button>
 <div class="bar">
   <button class="chip" id="todayBtn" hidden>回到今天</button>
+  <button class="chip" id="weekBtn" hidden>7 天</button>
   <button class="chip" id="todoBtn" hidden>待辦<span class="n" id="todoN" hidden></span></button>
   <button class="chip" id="authBtn">登入 Google</button>
 </div>
@@ -129,6 +131,11 @@
 <dialog id="dayDlg" aria-labelledby="dayTitle">
   <div class="dh"><b id="dayTitle"></b><button class="x" data-close aria-label="關閉">×</button></div>
   <div class="body" id="dayBody"></div>
+</dialog>
+
+<dialog id="weekDlg" aria-labelledby="weekTitle">
+  <div class="dh"><b id="weekTitle">接下來 7 天</b><button class="x" data-close aria-label="關閉">×</button></div>
+  <div class="body" id="weekBody"></div>
 </dialog>
 
 <dialog id="todoDlg" aria-labelledby="todoTitle">
